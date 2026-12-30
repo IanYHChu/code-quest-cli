@@ -22,12 +22,9 @@ sent to the model. Only the slash commands put text in the transcript, and only 
 
 ## Install
 
-Requires Claude Code 2.1.290 or later. Mods shipped in 2.1.287, and the releases after it fixed what
-this game relies on: installed mods loading in the first session after an upgrade, the right-hand
-side of the band drawing under its `[-]`, and redraws stalling on long text in symbols or CJK. Check
-with `claude --version`, update with `claude update`. The stable release channel (and the
-`claude-code` Homebrew cask) is still on 2.1.287; switch to the latest channel in `/config` until it
-catches up.
+Requires Claude Code 2.1.333 or later, which lets sessions open at once share one saved run. Both
+the stable and the latest release channels have it. Check with `claude --version`, update with
+`claude update`.
 
 Inside Claude Code:
 
@@ -192,8 +189,8 @@ a1b2c3d  add login endpoint  (2026-06-10)
 ## Your run and your privacy
 
 **Your run is saved** in the plugin's own store (a JSON file under your Claude Code configuration
-directory), so it carries across sessions. Each session picks up the saved run when it starts; with
-several sessions open at once, the last one to change the run wins.
+directory), so it carries across sessions. Each session picks up the saved run when it starts;
+sessions open at once share it, each building on what the others did.
 
 **Everything stays on your machine:** no network calls, no telemetry. The mod sees only what Claude
 Code already hands it (tool calls and their results), and keeps only the run: your gear, bag and

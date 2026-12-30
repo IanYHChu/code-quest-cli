@@ -12,13 +12,13 @@
 // Claude's tool calls are the steps: a Read sets the code the next foes are bred from, every
 // second call a foe steps out, failing tests send a bug, a commit raises a boss. Fights resolve
 // on their own. The rules live in game.ts; this file wires them to Claude Code.
-// The run is kept in $.store as well, so it carries across sessions: a session picks it up as it
-// starts, and the last session to change it wins.
+// The run is kept in $.store as well, so it carries across sessions, and sessions open at once
+// share it: a session that finds the run moved on takes it up and makes its change on top.
 // /cq opens the full sheet, /cq-nudge reviews your commits, /cq-reroll starts over.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Element, Game, Rarity, Slot, Smell } from '../types'
+import type { Element, Fight, Game, Rarity, Slot, Smell } from '../types'
 import { MONSTERS } from '../data/monsters'
 import { STR } from '../quest-config.mjs'
 import { FRESH, SLOTS, advance, choose, conclude, density, describe, discard, entries, fix, hasUpgrade, openMenu, perks, point, stats, wardList } from './game'
@@ -39,15 +39,46 @@ const RE_FAILED = /\bfail(s|ed|ing|ures?)?\b|\bnot ok\b/i
 
 const edit = (fn: (g: Game) => Game) => (raw: Game) => fn(fix(raw))
 
-// keep the run between sessions; a failed write costs only this change, so it is logged, not thrown
-async function persist($: EngineInterface, g: Game): Promise<void> {
-  try { await $.store.set(STORE_KEY, g) } catch (err) { $.ui.log(`code-quest: could not save the run: ${String(err)}`, { to: 'debug' }) }
-}
-// change the run and keep it
-async function change($: EngineInterface, fn: (g: Game) => Game): Promise<Game> {
-  const g = await update($, game, edit(fn))
-  await persist($, g)
-  return g
+// the version of the stored run this session last read or wrote; changes are made one at a time
+let version: number | undefined
+let last: Promise<unknown> = Promise.resolve()
+const TRIES = 5
+
+const isSameFight = (a: Fight | null, b: Fight | null) => a !== null && b !== null && JSON.stringify(a.frames) === JSON.stringify(b.frames)
+
+// another session's run, taken up in this one: a slot menu open here stays open, and a fight
+// already playing here plays on from where it is
+const takeUp = (theirs: Game) => (mine: Game): Game => ({
+  ...theirs,
+  menu: theirs.menu?.kind === 'keep' ? theirs.menu : mine.menu?.kind === 'gear' ? mine.menu : null,
+  fight: isSameFight(theirs.fight, mine.fight) ? mine.fight : theirs.fight,
+})
+
+// change the run and keep it. If another session changed the stored run since, take that one up and
+// make the change there with `redo`; a change that only made sense on the run it was made on (an
+// item picked from a menu) has none, and is dropped. A failed write is logged, not thrown
+function change($: EngineInterface, fn: (g: Game) => Game, redo?: (g: Game) => Game): Promise<void> {
+  const made = last.then(async () => {
+    let g = await update($, game, edit(fn))
+    try {
+      version ??= (await $.store.get(STORE_KEY, { isVersioned: true })).version
+      for (let i = 0; i < TRIES; i++) {
+        const { isSet, version: stands } = await $.store.set(STORE_KEY, g, { ifVersion: version })
+        version = stands
+        if (isSet) return
+        const held = await $.store.get(STORE_KEY, { isVersioned: true })
+        version = held.version
+        const theirs = fix(held.value as Partial<Game> | undefined)
+        g = await update($, game, edit(takeUp(redo ? redo(theirs) : theirs)))
+        if (!redo) return
+      }
+      $.ui.log('code-quest: could not save the run: other sessions kept changing it', { to: 'debug' })
+    } catch (err) {
+      $.ui.log(`code-quest: could not save the run: ${String(err)}`, { to: 'debug' })
+    }
+  })
+  last = made.catch(() => undefined)
+  return made
 }
 
 // the fix tip for each smell, from the same table the nudge report uses
@@ -107,27 +138,29 @@ function weatherOf(e: { tool: string } & Record<string, unknown>, ran: { result?
 
 export const register: Register = on => {
   let player: { cancel(): void } | undefined
+  let isEnding = false
 
   on('session.start', async ($, e, next) => {
     // a new session picks up the saved run; a hot reload keeps the one it holds
     const held = await $.state.get({ plugin: 'code-quest', key: 'game' })
-    if (held.version === 0) {
-      const saved = fix(await $.store.get(STORE_KEY) as Partial<Game> | undefined)
-      await $.state.set({ plugin: 'code-quest', key: 'game' }, saved)
-    }
+    const saved = await $.store.get(STORE_KEY, { isVersioned: true })
+    version = saved.version
+    if (held.version === 0) await $.state.set({ plugin: 'code-quest', key: 'game' }, fix(saved.value as Partial<Game> | undefined))
     // the fight player: one frame per beat, and nothing written while no fight plays. Frames
     // are not saved; the outcome is, once the fight ends
     player?.cancel()
     player = $.clock.every(FRAME_MS, () => {
       void (async () => {
-        const g = fix(await read($, game))
-        if (!g.fight) return
-        const after = await update($, game, edit(s => {
-          if (!s.fight) return s
-          return s.fight.at + 1 >= s.fight.frames.length + HOLD_FRAMES ? conclude(s) : { ...s, fight: { ...s.fight, at: s.fight.at + 1 } }
-        }))
-        // concluded: no fight now, or the next queued one just began
-        if (!after.fight || after.fight.at === 0) await persist($, after)
+        const { fight } = fix(await read($, game))
+        if (!fight || isEnding) return
+        if (fight.at + 1 < fight.frames.length + HOLD_FRAMES) {
+          await update($, game, edit(s => (s.fight ? { ...s, fight: { ...s.fight, at: s.fight.at + 1 } } : s)))
+          return
+        }
+        // its end counts once, whichever session gets there first
+        const end = (s: Game) => (isSameFight(s.fight, fight) ? conclude(s) : s)
+        isEnding = true
+        await change($, end, end).finally(() => (isEnding = false))
       })()
     })
     await $.command.register({ name: 'cq', description: 'Code Quest: open the full character sheet' })
@@ -155,7 +188,8 @@ export const register: Register = on => {
       // dismissed, or nobody to ask: keep the run
     }
     if (answer !== 'Reroll') return { text: 'Code Quest: reroll cancelled, the run goes on.' }
-    await change($, () => ({ ...FRESH }))
+    const fresh = () => ({ ...FRESH })
+    await change($, fresh, fresh)
     return { text: 'Code Quest: rerolled. Run 1 starts empty-handed.' }
   })
 
@@ -163,7 +197,8 @@ export const register: Register = on => {
     const ran = await next(e)
     if (ran.deny === undefined) {
       const w = weatherOf(e as unknown as { tool: string } & Record<string, unknown>, ran)
-      await change($, g => advance(g, w))
+      const step = (g: Game) => advance(g, w)
+      await change($, step, step)
     }
     return ran
   })

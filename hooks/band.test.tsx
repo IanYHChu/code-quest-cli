@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 const BAND = {
   plugin: 'code-quest',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 76, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 76, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 const RUN = { args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } } as const
 
