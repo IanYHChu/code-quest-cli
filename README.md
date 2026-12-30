@@ -156,6 +156,10 @@ extension:
 | `/cq-reroll` | asks first, then starts over at run 1 with nothing |
 | `/cq-help` | how to play |
 
+With several [claude-mods-games](https://github.com/IanYHChu/claude-mods-games) games installed, one
+shows at a time, so their keys don't clash. `/cq` calls Code Quest up; while another game shows, the
+run stands still, and tool calls don't move it. The next session opens with the game you played last.
+
 ## Commit nudges: `/cq-nudge`
 
 `/cq` is the game's view of the code Claude is reading. **`/cq-nudge` steps out of the game** and
@@ -206,6 +210,8 @@ imports nothing but the Mods API and its own files, and touches no Node globals 
 - `$.process.run`: only `/cq-nudge` uses it, to run `git` on your own recent commits. The first
   argument is always `git`, and revisions are checked against a strict charset so an argument
   can't smuggle in an option.
+- `$.state.get`: besides its own run, it reads when the marketplace's other games were last called
+  up, to know whose turn it is to show.
 - Everything else is drawing the band and pane, the slash commands, a timer, and saving the run.
 
 The [claude-mods-games](https://github.com/IanYHChu/claude-mods-games) marketplace checks each

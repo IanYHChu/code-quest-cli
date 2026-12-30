@@ -44,6 +44,10 @@ export type Game = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'code-quest': { game: Game }
+    // seat: when the game was last called up; the others' are read to give way (hooks/seat.ts)
+    'code-quest': { game: Game; seat: number }
+    'mah-jong': { seat: number }
+    'hold-em': { seat: number }
+    'coin-pusher': { seat: number }
   }
 }

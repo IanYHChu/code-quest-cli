@@ -14,6 +14,8 @@
 // on their own. The rules live in game.ts; this file wires them to Claude Code.
 // The run is kept in $.store as well, so it carries across sessions, and sessions open at once
 // share it: a session that finds the run moved on takes it up and makes its change on top.
+// One game of the marketplace has the band at a time (seat.ts): while another has it the run stands
+// still, and /cq calls this one up.
 // /cq opens the full sheet, /cq-nudge reviews your commits, /cq-reroll starts over.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
@@ -25,6 +27,7 @@ import { FRESH, SLOTS, advance, choose, conclude, density, describe, discard, en
 import type { Weather } from './game'
 import { compare } from './loot'
 import { nudge } from './nudge'
+import { isSeated, restoreSeat, takeSeat } from './seat'
 
 const PANE = 'cq-pane'
 const STORE_KEY = 'game'
@@ -111,7 +114,8 @@ DEATH
   your power is your gear.
 
 COMMANDS
-  /cq          the full sheet: gear, wards, the smells breeding your foes and how to fix them
+  /cq          the full sheet: gear, wards, the smells breeding your foes and how to fix them.
+               With other claude-mods-games games installed, also brings this one back
   /cq-nudge    gentle pointers from your own recent commits: [count | commit | A..B] [--all] [--sarif]
   /cq-reroll   start over at run 1 with nothing
   /cq-help     this help`
@@ -146,13 +150,14 @@ export const register: Register = on => {
     const saved = await $.store.get(STORE_KEY, { isVersioned: true })
     version = saved.version
     if (held.version === 0) await $.state.set({ plugin: 'code-quest', key: 'game' }, fix(saved.value as Partial<Game> | undefined))
+    await restoreSeat($)
     // the fight player: one frame per beat, and nothing written while no fight plays. Frames
     // are not saved; the outcome is, once the fight ends
     player?.cancel()
     player = $.clock.every(FRAME_MS, () => {
       void (async () => {
         const { fight } = fix(await read($, game))
-        if (!fight || isEnding) return
+        if (!fight || isEnding || !(await isSeated($))) return
         if (fight.at + 1 < fight.frames.length + HOLD_FRAMES) {
           await update($, game, edit(s => (s.fight ? { ...s, fight: { ...s.fight, at: s.fight.at + 1 } } : s)))
           return
@@ -171,6 +176,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'cq' }, async $ => {
+    if (!(await isSeated($))) await takeSeat($)
     await $.ui.open({ id: PANE, title: 'Code Quest', closeOnEscape: true, columns: 48 })
     return { text: 'Code Quest sheet opened (Esc closes it).' }
   })
@@ -195,7 +201,7 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
-    if (ran.deny === undefined) {
+    if (ran.deny === undefined && (await isSeated($))) {
       const w = weatherOf(e as unknown as { tool: string } & Record<string, unknown>, ran)
       const step = (g: Game) => advance(g, w)
       await change($, step, step)
@@ -204,7 +210,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey) return next(e)
+    if (e.props.hasSurvey || !(await isSeated($))) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
     const g = fix(await read($, game))
     const me = stats(g.gear)
