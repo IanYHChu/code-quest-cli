@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '51 4 * * 1'
 permissions:
   contents: read
 jobs:
@@ -16,11 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
       # `npm test` runs `claude plugin test`, which needs Claude Code (Node 22+) on the runner
-      - run: npm install -g @anthropic-ai/claude-code@2.1.296
+      # the weekly run takes the latest release, to hear early when one changes something here
+      - run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.358' }}
       - run: npm run validate
       - run: npm test
       # eyeball guard on the published tarball: runtime + commands only, never local state

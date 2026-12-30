@@ -4,3 +4,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      # codeql-action's parts refuse to run at different versions, so they move together
+      actions:
+        patterns: ['*']

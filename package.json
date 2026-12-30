@@ -9,8 +9,8 @@
   },
   "scripts": {
     "test": "claude plugin test .",
-    "validate": "claude plugin validate .",
-    "prepublishOnly": "claude plugin validate . && claude plugin test ."
+    "validate": "claude plugin validate --strict .",
+    "prepublishOnly": "claude plugin validate --strict . && claude plugin test ."
   },
   "repository": {
     "type": "git",
