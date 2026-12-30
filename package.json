@@ -1,6 +1,6 @@
 {
   "name": "code-quest-cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A gear-driven roguelike in the band above your Claude Code prompt: your code's smells breed the monsters, Claude's work drives the run. A Claude Code plugin.",
   "author": "Ian Chu (https://github.com/IanYHChu)",
   "type": "module",
